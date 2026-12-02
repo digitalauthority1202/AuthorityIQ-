@@ -50,6 +50,42 @@ async function paperclipRequest<T>(
   return response.json() as Promise<T>;
 }
 
+export async function findAssignedPaperclipIssue(
+  agentCode: DalAgentCode,
+  runId: string,
+): Promise<PaperclipIssue | null> {
+  const inbox = await paperclipRequest<unknown>(
+    "/api/agents/me/inbox-lite",
+    agentApiKey(agentCode),
+    {},
+    runId,
+  );
+
+  const objectInbox = inbox && typeof inbox === "object"
+    ? inbox as { issues?: unknown[]; items?: unknown[]; data?: unknown[] }
+    : {};
+  const rows = Array.isArray(inbox)
+    ? inbox
+    : Array.isArray(objectInbox.issues)
+      ? objectInbox.issues
+      : Array.isArray(objectInbox.items)
+        ? objectInbox.items
+        : Array.isArray(objectInbox.data)
+          ? objectInbox.data
+          : [];
+
+  const issues = rows.filter((row): row is PaperclipIssue =>
+    Boolean(row && typeof row === "object" && typeof (row as PaperclipIssue).id === "string"),
+  );
+
+  const priority = ["in_progress", "in_review", "todo", "backlog"];
+  for (const status of priority) {
+    const match = issues.find((issue) => issue.status === status);
+    if (match) return match;
+  }
+  return null;
+}
+
 export async function checkoutPaperclipIssue(
   issueId: string,
   agentId: string,

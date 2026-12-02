@@ -23,7 +23,7 @@ Set these server-side only:
 - PAPERCLIP_AGENT_KEY_DAL_001 through PAPERCLIP_AGENT_KEY_DAL_012 (one Paperclip agent API key per agent)
 - DAL_EXECUTOR_SECRET (shared secret between n8n and the execute endpoint)
 - N8N_PAPERCLIP_DISPATCH_WEBHOOK (optional n8n webhook URL)
-- N8N_WEBHOOK_SECRET (optional dispatch webhook secret)
+- N8N_WEBHOOK_SECRET (required whenever the dispatch webhook is configured)
 - Existing Supabase URL and service-role key.
 
 Never expose service-role keys, Paperclip agent API keys, or runtime secrets to browser code or agent prompts.
@@ -48,7 +48,7 @@ Configure each Paperclip agent with:
 }
 ~~~
 
-Paperclip sends runId, agentId, and context in the request body. The receiver requires context.taskId for actual issue execution.
+Paperclip sends runId, agentId, and context in the request body. A taskId is used when the wake was triggered by an assignment; for timer/on-demand wakes without a taskId, the runtime reads the authenticated agent's compact inbox and selects the highest-priority actionable issue.
 
 ## Agent identity mapping
 
@@ -94,6 +94,7 @@ The execute endpoint:
 - Claims a queued run once.
 - Resolves the Paperclip agent UUID to a DAL specialist code.
 - Uses the matching agent-scoped Paperclip API key.
+- Uses the taskId supplied by Paperclip or retrieves the agent's compact inbox for scheduled/on-demand heartbeats.
 - Checks out the assigned Paperclip issue.
 - Stops on checkout HTTP 409; it never steals another agent's task.
 - Loads the issue and recent comments.
@@ -122,7 +123,8 @@ Acceptance checks:
 - Valid heartbeat persists one queue row and returns 202.
 - Replayed runId does not create a duplicate.
 - Unknown Paperclip agent ID fails closed.
-- Missing task ID fails closed.
+- Missing task ID falls back to the authenticated agent inbox.
+- No actionable issue produces a successful idle heartbeat.
 - A checkout conflict returns 409 and is not retried.
 - Successful agent run adds a comment and moves the issue to in_review.
 - Failed runs retain an error code and diagnostic message.
