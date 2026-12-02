@@ -6,6 +6,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { dalAgents, resolveDalAgentCode } from "@/lib/dal-agents/registry";
 import {
   checkoutPaperclipIssue,
+  findAssignedPaperclipIssue,
   movePaperclipIssueToReview,
 } from "@/lib/dal-agents/paperclip-client";
 
@@ -15,6 +16,7 @@ export const maxDuration = 60;
 const executeSchema = z.object({
   queueId: z.string().uuid(),
 });
+const MAX_ATTEMPTS = 3;
 
 function isAuthorized(request: Request): boolean {
   const secret = process.env.DAL_EXECUTOR_SECRET;
@@ -51,8 +53,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ accepted: true, reused: true, status: "succeeded" });
   }
 
-  if (queuedRun.status !== "queued") {
-    return NextResponse.json({ error: "RUN_NOT_QUEUED" }, { status: 409 });
+  const canRetryFailure =
+    queuedRun.status === "failed" &&
+    Number(queuedRun.attempts || 0) < MAX_ATTEMPTS &&
+    queuedRun.error_code !== "PAPERCLIP_HTTP_409";
+
+  if (queuedRun.status !== "queued" && !canRetryFailure) {
+    return NextResponse.json({ error: "RUN_NOT_RETRYABLE" }, { status: 409 });
   }
 
   const { data: claimed, error: claimError } = await admin
@@ -66,22 +73,37 @@ export async function POST(request: Request) {
       error_message: null,
     })
     .eq("id", queuedRun.id)
-    .eq("status", "queued")
+    .in("status", ["queued", "failed"])
+    .lt("attempts", MAX_ATTEMPTS)
     .select("id")
     .maybeSingle();
 
   if (claimError || !claimed) {
-    return NextResponse.json({ error: "RUN_ALREADY_CLAIMED" }, { status: 409 });
+    return NextResponse.json({ error: "RUN_ALREADY_CLAIMED_OR_EXHAUSTED" }, { status: 409 });
   }
 
   const runId = queuedRun.paperclip_run_id as string;
   const agentId = queuedRun.paperclip_agent_id as string;
-  const issueId = queuedRun.paperclip_task_id as string | null;
 
   try {
-    if (!issueId) throw new Error("PAPERCLIP_TASK_ID_MISSING");
-
     const agentCode = resolveDalAgentCode(agentId);
+    const assignedIssue = queuedRun.paperclip_task_id
+      ? { id: queuedRun.paperclip_task_id as string }
+      : await findAssignedPaperclipIssue(agentCode, runId);
+
+    if (!assignedIssue) {
+      const idleMessage = "No actionable assigned Paperclip issue was found for this heartbeat.";
+      await admin.from("dal_agent_runs").update({
+        status: "succeeded",
+        output_text: idleMessage,
+        completed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }).eq("id", queuedRun.id);
+
+      return NextResponse.json({ accepted: true, status: "idle", agentCode, message: idleMessage });
+    }
+
+    const issueId = assignedIssue.id;
     const agent = dalAgents[agentCode];
     const { issue, comments } = await checkoutPaperclipIssue(issueId, agentId, agentCode, runId);
 
@@ -107,6 +129,7 @@ export async function POST(request: Request) {
       .from("dal_agent_runs")
       .update({
         status: "succeeded",
+        paperclip_task_id: issueId,
         output_text: outputText,
         completed_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),

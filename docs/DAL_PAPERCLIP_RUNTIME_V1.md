@@ -78,8 +78,8 @@ Create a workflow named DAL — Paperclip Agent Dispatch.
 4. HTTP Request node: POST https://YOUR-AUTHORITYIQ-DEPLOYMENT/api/paperclip/execute.
 5. Set Authorization: Bearer YOUR_DAL_EXECUTOR_SECRET.
 6. JSON body: { "queueId": "={{ $json.body.queueId }}" }.
-7. On 409, do not retry immediately; the run may already be claimed.
-8. On transient 5xx, retry with bounded exponential backoff and alert after exhaustion.
+7. On 409, do not retry immediately; the run may already be claimed or the Paperclip checkout belongs to another agent.
+8. On transient 5xx, retry with bounded exponential backoff. The endpoint permits at most three attempts; after exhaustion, alert the operator.
 
 ### Recovery poller
 
@@ -91,7 +91,7 @@ The webhook path provides low latency; the poller recovers queued work if webhoo
 
 The execute endpoint:
 - Accepts only the configured executor secret.
-- Claims a queued run once.
+- Claims a queued or retryable failed run once.
 - Resolves the Paperclip agent UUID to a DAL specialist code.
 - Uses the matching agent-scoped Paperclip API key.
 - Uses the taskId supplied by Paperclip or retrieves the agent's compact inbox for scheduled/on-demand heartbeats.
@@ -126,6 +126,7 @@ Acceptance checks:
 - Missing task ID falls back to the authenticated agent inbox.
 - No actionable issue produces a successful idle heartbeat.
 - A checkout conflict returns 409 and is not retried.
+- Transient failures are retried at most three times.
 - Successful agent run adds a comment and moves the issue to in_review.
 - Failed runs retain an error code and diagnostic message.
 - No secrets appear in client bundles or logs.
