@@ -83,7 +83,7 @@ export async function POST(request: Request) {
 
     const agentCode = resolveDalAgentCode(agentId);
     const agent = dalAgents[agentCode];
-    const { issue, comments } = await checkoutPaperclipIssue(issueId, agentId, runId);
+    const { issue, comments } = await checkoutPaperclipIssue(issueId, agentId, agentCode, runId);
 
     const taskInput = JSON.stringify({
       task: {
@@ -101,7 +101,7 @@ export async function POST(request: Request) {
     const outputText = String(result.finalOutput ?? "").slice(0, 12000);
     if (!outputText.trim()) throw new Error("AGENT_EMPTY_OUTPUT");
 
-    await movePaperclipIssueToReview(issueId, runId, outputText);
+    await movePaperclipIssueToReview(issueId, agentCode, runId, outputText);
 
     const { error: finishError } = await admin
       .from("dal_agent_runs")

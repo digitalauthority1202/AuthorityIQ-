@@ -9,7 +9,7 @@ The integration uses:
 2. AuthorityIQ heartbeat route to authenticate and persist an idempotent queue record.
 3. n8n Cloud to dispatch the queue record to the execute route.
 4. OpenAI Agents SDK to run the mapped DAL specialist.
-5. Paperclip API to check out the assigned issue and move it to human review.
+5. Per-agent Paperclip API keys to check out the assigned issue and move it to human review.
 6. Supabase table dal_agent_runs as the durable inbox and execution ledger.
 
 ## Required environment variables
@@ -18,15 +18,15 @@ Set these server-side only:
 - OPENAI_API_KEY
 - DAL_AGENT_MODEL (defaults to OPENAI_MODEL, then gpt-5-mini)
 - PAPERCLIP_API_URL (Paperclip server origin)
-- PAPERCLIP_API_KEY (Paperclip board or suitably scoped API key)
 - PAPERCLIP_WEBHOOK_SECRET (shared secret configured in the Paperclip HTTP adapter)
 - PAPERCLIP_AGENT_MAP_JSON (JSON map from Paperclip agent UUID to DAL code)
+- PAPERCLIP_AGENT_KEY_DAL_001 through PAPERCLIP_AGENT_KEY_DAL_012 (one Paperclip agent API key per agent)
 - DAL_EXECUTOR_SECRET (shared secret between n8n and the execute endpoint)
 - N8N_PAPERCLIP_DISPATCH_WEBHOOK (optional n8n webhook URL)
 - N8N_WEBHOOK_SECRET (optional dispatch webhook secret)
 - Existing Supabase URL and service-role key.
 
-Never expose service-role keys, Paperclip API keys, or runtime secrets to browser code or agent prompts.
+Never expose service-role keys, Paperclip agent API keys, or runtime secrets to browser code or agent prompts.
 
 ## Paperclip adapter
 
@@ -64,6 +64,8 @@ PAPERCLIP_AGENT_MAP_JSON maps Paperclip's real agent IDs to stable DAL codes:
 
 Populate all 12 entries after the Paperclip company and agents have been inspected/provisioned. Do not use example strings as real IDs.
 
+Create one Paperclip agent API key for each agent and store it in the matching server-side environment variable. This keeps task checkout and issue updates scoped to the acting agent rather than sharing one board credential.
+
 ## n8n dispatch workflow
 
 Create a workflow named DAL — Paperclip Agent Dispatch.
@@ -91,6 +93,7 @@ The execute endpoint:
 - Accepts only the configured executor secret.
 - Claims a queued run once.
 - Resolves the Paperclip agent UUID to a DAL specialist code.
+- Uses the matching agent-scoped Paperclip API key.
 - Checks out the assigned Paperclip issue.
 - Stops on checkout HTTP 409; it never steals another agent's task.
 - Loads the issue and recent comments.

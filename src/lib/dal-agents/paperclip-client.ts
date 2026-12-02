@@ -1,3 +1,5 @@
+import type { DalAgentCode } from "./registry";
+
 type PaperclipIssue = {
   id: string;
   title?: string;
@@ -12,13 +14,20 @@ function required(name: string): string {
   return value.replace(/\/$/, "");
 }
 
+function agentApiKey(agentCode: DalAgentCode): string {
+  const envName = "PAPERCLIP_AGENT_KEY_" + agentCode.replace("-", "_");
+  const value = process.env[envName];
+  if (!value) throw new Error("MISSING_ENV_" + envName);
+  return value;
+}
+
 async function paperclipRequest<T>(
   path: string,
+  apiKey: string,
   init: RequestInit = {},
   runId?: string,
 ): Promise<T> {
   const baseUrl = required("PAPERCLIP_API_URL");
-  const apiKey = required("PAPERCLIP_API_KEY");
   const response = await fetch(baseUrl + path, {
     ...init,
     headers: {
@@ -44,10 +53,13 @@ async function paperclipRequest<T>(
 export async function checkoutPaperclipIssue(
   issueId: string,
   agentId: string,
+  agentCode: DalAgentCode,
   runId: string,
 ): Promise<{ issue: PaperclipIssue; comments: unknown[] }> {
+  const apiKey = agentApiKey(agentCode);
   await paperclipRequest(
     "/api/issues/" + encodeURIComponent(issueId) + "/checkout",
+    apiKey,
     {
       method: "POST",
       body: JSON.stringify({
@@ -61,11 +73,13 @@ export async function checkoutPaperclipIssue(
   const [issue, comments] = await Promise.all([
     paperclipRequest<PaperclipIssue>(
       "/api/issues/" + encodeURIComponent(issueId),
+      apiKey,
       {},
       runId,
     ),
     paperclipRequest<unknown[]>(
       "/api/issues/" + encodeURIComponent(issueId) + "/comments",
+      apiKey,
       {},
       runId,
     ),
@@ -76,11 +90,13 @@ export async function checkoutPaperclipIssue(
 
 export async function movePaperclipIssueToReview(
   issueId: string,
+  agentCode: DalAgentCode,
   runId: string,
   comment: string,
 ): Promise<void> {
   await paperclipRequest(
     "/api/issues/" + encodeURIComponent(issueId),
+    agentApiKey(agentCode),
     {
       method: "PATCH",
       body: JSON.stringify({
