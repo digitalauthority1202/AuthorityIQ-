@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 
@@ -21,7 +21,7 @@ function ScoreCard({ label, value }: { label: string; value?: number }) {
   );
 }
 
-export default function DashboardPage() {
+function DashboardContent() {
   const params = useSearchParams();
   const workspaceId = params.get('workspaceId');
   const [data, setData] = useState<DashboardData | null>(null);
@@ -98,5 +98,22 @@ export default function DashboardPage() {
         <footer className="text-xs text-neutral-400">Source: {data.provenance.source}. Last refreshed {new Date(data.provenance.generatedAt).toLocaleString()}.</footer>
       </div>
     </main>
+  );
+}
+
+
+export default function DashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-neutral-50 p-8">
+          <div className="mx-auto max-w-5xl text-neutral-600">
+            Loading AuthorityIQ dashboard…
+          </div>
+        </main>
+      }
+    >
+      <DashboardContent />
+    </Suspense>
   );
 }
