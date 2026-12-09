@@ -117,7 +117,7 @@ alter policy entity_member_all on public.entities
   using (private.is_org_member(private.workspace_org_id(workspace_id)))
   with check (private.is_org_member(private.workspace_org_id(workspace_id)));
 
-alter policy audit_member_select on public.audit_events
+alter policy audit_member_all on public.audit_events
   using (private.is_org_member(organization_id));
 
 -- Prospecting policies from migration 0003.
